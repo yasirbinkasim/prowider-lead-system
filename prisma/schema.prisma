@@ -1,0 +1,93 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+enum LeadStatus {
+  ALLOCATED
+  PENDING_ALLOCATION
+}
+enum NotificationStatus {
+  SENT
+  FAILED
+  PENDING
+}
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+}
+model Service {
+  id        Int             @id
+  name      String          @unique
+  providers Provider[]
+  leads     Lead[]
+  state     AllocationState?
+}
+model Provider {
+  id                 Int              @id
+  name               String           @unique
+  monthlyQuota       Int              @default(10)
+  leadsReceivedCount Int              @default(0)
+  isActive           Boolean          @default(true)
+  subscriptionStatus String           @default("ACTIVE")
+  services           Service[]
+  assignments        LeadAssignment[]
+  payments           Payment[]
+}
+model AllocationState {
+  serviceId Int     @id
+  cursor    Int     @default(0)
+  service   Service @relation(fields: [serviceId], references: [id])
+}
+model Lead {
+  id            String           @id @default(cuid())
+  customerName  String
+  mobileNumber  String
+  city          String
+  serviceId     Int
+  description   String
+  status        LeadStatus       @default(PENDING_ALLOCATION)
+  pendingReason String?
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+  service       Service          @relation(fields: [serviceId], references: [id])
+  assignments   LeadAssignment[]
+  @@unique([mobileNumber, serviceId])
+  @@index([status, createdAt])
+}
+model LeadAssignment {
+  id                 String             @id @default(cuid())
+  leadId             String
+  providerId         Int
+  notificationStatus NotificationStatus @default(PENDING)
+  notificationError  String?
+  retryCount         Int                @default(0)
+  createdAt          DateTime           @default(now())
+  lead               Lead               @relation(fields: [leadId], references: [id])
+  provider           Provider           @relation(fields: [providerId], references: [id])
+  @@unique([leadId, providerId])
+  @@index([providerId, createdAt])
+  @@index([notificationStatus])
+}
+model Payment {
+  id         String         @id @default(cuid())
+  providerId Int
+  amount     Decimal        @db.Decimal(10, 2)
+  status     PaymentStatus  @default(PENDING)
+  createdAt  DateTime       @default(now())
+  provider   Provider       @relation(fields: [providerId], references: [id])
+  events     WebhookEvent[]
+  @@index([providerId])
+}
+model WebhookEvent {
+  eventId     String   @unique
+  paymentId   String
+  eventType   String
+  payload     Json
+  status      String
+  processedAt DateTime @default(now())
+  payment     Payment  @relation(fields: [paymentId], references: [id])
+}
